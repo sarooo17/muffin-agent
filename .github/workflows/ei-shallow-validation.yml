@@ -1,0 +1,42 @@
+name: EI shallow-checkout validation
+on:
+  push:
+    branches: ['validation/ei-shallow-6939d83']
+permissions:
+  contents: read
+jobs:
+  shallow:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: '6939d83a6a6fd2d6b362cb20a9f2dc785423a468'
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Confirm exact candidate and missing historical object
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6939d83a6a6fd2d6b362cb20a9f2dc785423a468"
+          test "$(git rev-parse --is-shallow-repository)" = true
+          if git cat-file -e 'f31bb607ea918305aae3cb44a34999321359f619^{commit}' 2>/dev/null; then
+            echo "Historical object already present; test would not exercise fetch"
+            exit 1
+          fi
+      - run: npm ci
+        env:
+          MUFFIN_SKIP_GIT_HOOKS: '1'
+      - name: Execute the candidate historical Home regression
+        run: npx vitest run agent/event-intelligence.legacy-home.test.ts --reporter=verbose
+      - name: Confirm exact historical object was recovered
+        shell: bash
+        run: git cat-file -e 'f31bb607ea918305aae3cb44a34999321359f619^{commit}'
